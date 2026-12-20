@@ -13,7 +13,7 @@ python3 scripts/check_claims.py examples/reading-room
 python3 scripts/check_product.py examples/reading-room --stage research
 ```
 
-[阅览室样例](examples/reading-room/README.md)使用虚构材料和占位网址，含调研、完整演示报告与上架文案。预期有效行 10/10，属实 7、注水 1、未证 1、错误 1。第 5 行主张「一楼有 48 个阅览座位。」可定位到原文第 15 行第 1 列。样例的合规清单故意未勾选（未核当日平台规则），listing 阶段预期因此失败，详见样例说明。
+[阅览室样例](examples/reading-room/README.md)使用虚构材料和占位网址，含调研、完整演示报告与上架文案。预期有效行 10/10，属实 7、注水 1、未证 1、错误 1。第 5 行主张「一楼有 48 个阅览座位。」可定位到原文第 15 行第 1 列。样例的合规清单故意未勾选（未核当日平台规则），listing 阶段预期因此失败，详见样例说明。另有[完整合成样例](examples/full-sample/README.md)，`python3 scripts/check_product.py examples/full-sample` 预期 `ALL PASS (all)` 退出 0，演示完整成品形态（合规勾选仅演示格式）。
 
 要看失败提示，可以复制后把表里的 48 改成 49，保留原文。以下最后一条命令**预期退出 1**，提示 `claims.md:7 #5` 未逐字命中。
 
