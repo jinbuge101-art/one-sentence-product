@@ -2,6 +2,7 @@
 """Align a five-column claims table with a local source, without network access."""
 import argparse
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
@@ -26,6 +27,11 @@ class Claim:
     verdict: str
     evidence: str
     checked: str
+
+
+def visible(value):
+    """Text a reader can actually see: drop format/control chars (e.g. U+200B)."""
+    return "".join(c for c in value if unicodedata.category(c) not in ("Cf", "Cc")).strip()
 
 
 def valid_date(value):
@@ -64,19 +70,26 @@ def cells(line):
     return [part.strip() for part in parts]
 
 
-def verify_claims(source, table, minimum=1):
+def verify_claims(source, table, minimum=1, as_of=None):
     """Return valid rows and all diagnostics. Source coordinates are one-based."""
     header = SOURCE_HEADER.match(source)
     start = header.end() if header else 0
+    pre_errors = []
+    if not header and source.startswith(("作者：", "作者:")):
+        pre_errors.append("original.md 元数据头损坏：须为作者/日期/来源三行加空行，"
+                          "否则作者行会被当正文匹配")
+    source_date = header["date"] if header and valid_date(header["date"]) else None
+    today = as_of or date.today().isoformat()
     lines = [(n, cells(line.strip())) for n, line in enumerate(table.splitlines(), 1)
              if line.strip()]
     if (len(lines) < 2 or len(lines[0][1]) != 5 or len(lines[1][1]) != 5
             or not all(s in options for s, options in zip(lines[0][1], HEADERS))
             or not all(re.fullmatch(r":?-{3,}:?", s) for s in lines[1][1])):
-        return [], ["claims.md 需要五列表头和分隔行，请对照 init_product.py 生成的表格"]
+        return [], pre_errors + ["claims.md 需要五列表头和分隔行，请对照 init_product.py 生成的表格"]
 
-    claims, errors = [], []
+    claims, errors = [], list(pre_errors)
     seen = set()
+    spans = []  # (start, end, number, verdict) of matched quotes, for overlap checks
     for expected, (line_no, fields) in enumerate(lines[2:], 1):
         label = f"claims.md:{line_no}"
         if len(fields) != 5:
@@ -90,10 +103,16 @@ def verify_claims(source, table, minimum=1):
             problems.append("判定须为 " + "/".join(VERDICTS))
         if not valid_date(row.checked):
             problems.append("核对日期须为有效的 YYYY-MM-DD")
+        elif row.checked > today:
+            problems.append(f"核对日期 {row.checked} 在未来（今天 {today}），核对不可能发生在未来")
+        elif source_date and row.checked < source_date:
+            problems.append(f"核对日期 {row.checked} 早于原文日期 {source_date}")
         if row.verdict == "未证":
             gap = re.fullmatch(r"查过[：:](.+?)[；;]缺口[：:](.+)", row.evidence)
-            if not gap or not all(s.strip() for s in gap.groups()):
-                problems.append("未证须填「查过：来源；缺口：缺失的证据」")
+            trivial = {"无", "没有", "待填", "待查", "未知", "暂无", "-"}
+            if (not gap or not all(visible(s) and visible(s) not in trivial
+                                   for s in gap.groups())):
+                problems.append("未证须填「查过：来源；缺口：缺失的证据」，且两段须有可见内容")
         elif not valid_url(row.evidence):
             problems.append("该行缺少有效的 HTTP(S) 证据直链")
         offset = source.find(row.quote, start)
@@ -102,6 +121,13 @@ def verify_claims(source, table, minimum=1):
         elif row.quote in seen:
             problems.append("原话重复，请勿重复计数")
         seen.add(row.quote)
+        if offset >= 0 and row.quote:
+            for s0, e0, n0, v0 in spans:
+                if offset < e0 and s0 < offset + len(row.quote) and v0 != row.verdict:
+                    problems.append(
+                        f"与 #{n0} 摘录区间重叠但判定相反（{v0} vs {row.verdict}），"
+                        "同一处原文不能既属实又错误，请合并或改摘录")
+            spans.append((offset, offset + len(row.quote), row.number, row.verdict))
 
         label += f" #{row.number}"
         if problems:
@@ -123,10 +149,15 @@ def verify_claims(source, table, minimum=1):
 
 
 def read_text(root, name):
+    path = root / name
+    if not path.is_file():
+        raise ValueError(f"{name} 不存在，请先按 SOP 生成该文件")
     try:
-        return (root / name).read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeError) as exc:
-        raise ValueError(f"{name} 无法读取 UTF-8 文件 ({type(exc).__name__})") from exc
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeError:
+        raise ValueError(f"{name} 不是有效 UTF-8 文本，请转码后重试") from None
+    except OSError as exc:
+        raise ValueError(f"{name} 读取失败 ({exc.strerror or type(exc).__name__})") from exc
 
 
 def main():
