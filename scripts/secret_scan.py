@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 RULES = [
-    ("openai-key", re.compile(r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}")),
+    ("openai-key", re.compile(r"(?<![A-Za-z0-9_-])sk-(?:proj-)?[A-Za-z0-9_-]{20,}")),
     ("github-token", re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
     ("aws-key", re.compile(r"AKIA[0-9A-Z]{16}")),
     ("google-key", re.compile(r"AIza[0-9A-Za-z_-]{35}")),
@@ -22,7 +22,9 @@ RULES = [
     ("jwt", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("bearer", re.compile(r"(?i)bearer\s+[A-Za-z0-9._-]{20,}")),
     ("credential-assign", re.compile(
-        r"""(?i)["']?(?:password|passwd|secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?[^\s"',}]{4,}""")),
+        r"""(?i)["']?(?:password|passwd|secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*"""
+        r"""(?:"(?!(?:true|false|null|none)"\s*[,}])[^"]{4,}"|'(?!(?:true|false|null|none)'\s*[,}])[^']{4,}'"""
+        r"""|(?!(?:true|false|null|none)\b)[^\s"',}]{4,})""")),
     ("internal-path", re.compile(r"/home/[a-z][a-z0-9_-]*/|~/workspace")),
     ("cookie-name", re.compile(r"\b(?:BDUSS|STOKEN)\b")),
 ]
