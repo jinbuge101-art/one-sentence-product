@@ -87,14 +87,17 @@
 
 在 `prediction-log.md` 填预测上下限、依据、负责人、提醒方式和停机条件。发布和复盘时刻暂填「待发布」。最多尝试 2 次。执行以下检查后才可打包。
 
+顺序写死：先静态验收与扫密，再打包、核摘要、解包试开、用户试收确认，最后跑 check_ready。不要把 check_ready 放在打包前——它查的正是交付包与试收记录。
+
 ```bash
 set -e
 python3 scripts/check_product.py product
 python3 scripts/secret_scan.py product
+# 打包 delivery/package.zip 并解包试开后，用户确认记入 delivery/acceptance.md
 python3 scripts/check_ready.py product
 ```
 
-check_ready 逐项列评审记录、样张图、预测日志、交付包试收与迭代快照是否已有证据；有「待完成」就不是可发布状态，静态 ALL PASS 不能代替它。
+check_ready 逐项列评审记录、样张图、预测日志、交付包一致性、迭代快照与用户试收确认是否已有证据；有「待完成」就不是可发布状态，静态 ALL PASS 不能代替它。
 
 **待用户发布**　核对调研全套、商品、上架素材、评审、预测日志。新建 `delivery/package.zip`，仅收录 `build/index.html` 为 `index.html`。重打使用新压缩包以免旧文件残留。解包试开，比对内外 HTML 的 SHA-256，将包大小和摘要记入 `delivery/package.sha256`，格式两行：第一行 `<sha256>  package.zip`（摘要、两空格、文件名），第二行 `size: <字节数>`。打包失败最多尝试 2 次。用户试收并确认可打开，有权限问题时改用经用户确认的交付渠道。
 
