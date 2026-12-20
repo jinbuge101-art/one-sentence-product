@@ -50,7 +50,7 @@ python3 scripts/check_product.py examples/reading-room --stage research
 python3 scripts/secret_scan.py .
 ```
 
-本轮编译通过，9 组测试全部通过。`/tmp` 完整样例的 spec、research、build、listing、all 均退出 0。空规格按预期被拒绝，重新初始化保留已有文件。技能入口通过 `skill-creator` 的 `quick_validate.py` 检查，仓库文本扫密 `hits=0`。上述命令复测当前版，复跑 A 需使用表中标识的原版脚本和相同样本。
+本轮编译通过，9 组测试全部通过。`/tmp` 完整样例的 spec、research、build、listing、all 均退出 0。空规格按预期被拒绝，重新初始化保留已有文件。技能入口通过 `skill-creator` 的 `quick_validate.py` 检查，仓库文本扫密 `hits=0`。上述命令复测当前版，复跑 A 需使用表中标识的原版脚本和相同样本；A 基线脚本未随仓发布，A 侧数字为当时实测记录、不可由本仓复现，引用时须注明。`quick_validate.py` 为外部 skill-creator 工具、不在本仓，结论仅作当时记录。
 
 ## 剩余缺口与取舍
 
