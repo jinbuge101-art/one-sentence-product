@@ -19,6 +19,6 @@ description: 把有原文链接的长文做成中文主张核验报告、模板�
 3. 制作断网可读的 `build/index.html`，逐行带回原话、判定和证据，复算封面四类数量，给空白模板和填好算例。运行 `python3 scripts/check_product.py product --stage build`。试开并检查版式、导航、移动端。
 4. 参照[上架字段及人工核查项](docs/agent-sop.md)备齐 `listing/` 下的文案、回复、四张实拍样张和逐项合规依据。运行 `python3 scripts/check_product.py product --stage listing`。
 5. 交给隔离的评审会话或人工买家打分。没有独立评审时，交出成品和评审提示词，标记「待评审」，不代填分数。用 `scripts/log_round.py` 把每轮分数、主张计数与文件摘要机器记入 `reviews/iteration-log.md`，人工补判词与决定。每次修订重跑受影响阶段。达标、连续两轮各涨不足 2 分、到轮次或预算上限即停止迭代。
-6. 对选定快照运行 `python3 scripts/check_product.py product`、`python3 scripts/secret_scan.py product` 和 `python3 scripts/check_ready.py product`；check_ready 列出评审、样张、预测、交付包、快照的缺件，静态通过不等于可发布。只打包获准交付的终版报告，解压比对并试收。原文存档、外部材料全文、私有记录不随包发送。只交给用户待发布材料，不登录、发布、发消息或操作订单。
+6. 对选定快照先运行 `python3 scripts/check_product.py product` 和 `python3 scripts/secret_scan.py product`，再打包、解压比对、用户试收确认（记入 `delivery/acceptance.md`），最后运行 `python3 scripts/check_ready.py product` 列缺件；静态通过不等于可发布。只打包获准交付的终版报告。原文存档、外部材料全文、私有记录不随包发送。只交给用户待发布材料，不登录、发布、发消息或操作订单。
 
 任一检查非零即暂停后续阶段，给出失败文件、主张编号或诊断，按 SOP 限次修复，缺真实材料时如实停止。最后汇报产物路径、已跑命令与退出码、四类条数、人工核实范围、复评与停机原因、待用户决定的事项。区分文字命中、证据支持和实际成交。
