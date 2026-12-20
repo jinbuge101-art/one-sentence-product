@@ -183,6 +183,8 @@ class Report(HTMLParser):
         self._skip = []  # stack of (tag, reason): style/script/hidden subtrees
         self._cell = None
         self._link = None
+        self.header_cells = 0  # th cells inside 核验 section
+        self._tags = []  # open-tag stack for unclosed-tag check
         self._cover_tail = ""
 
     def _hidden(self, attrs):
@@ -190,7 +192,15 @@ class Report(HTMLParser):
         return ("hidden" in attrs or attrs.get("aria-hidden") == "true"
                 or "display:none" in style or "visibility:hidden" in style)
 
+    VOID = {"br", "img", "hr", "meta", "link", "input", "col", "wbr",
+            "area", "base", "embed", "source", "track"}
+
+    def handle_startendtag(self, tag, attrs_list):
+        pass  # self-closing: nothing to balance
+
     def handle_starttag(self, tag, attrs_list):
+        if tag not in self.VOID:
+            self._tags.append(tag)
         attrs = dict(attrs_list)
         if self._skip:
             if tag not in ("br", "img", "hr", "meta", "link", "input"):
@@ -233,6 +243,8 @@ class Report(HTMLParser):
             self._table[1] += 1
             self._table[5] = 0
         if tag in ("td", "th"):
+            if self.section == "核验" and tag == "th":
+                self.header_cells += 1
             if self.section == "核验" and self.row is None and tag == "td":
                 self.errors.append("核验区的数据单元格必须在带编号的 tr 内")
             self._cell = []
@@ -260,6 +272,15 @@ class Report(HTMLParser):
             self.counts[key] = []
 
     def handle_endtag(self, tag):
+        if tag not in self.VOID:
+            if self._tags and self._tags[-1] == tag:
+                self._tags.pop()
+            elif tag in self._tags:
+                while self._tags and self._tags[-1] != tag:
+                    self.errors.append(f"未闭合标签 <{self._tags.pop()}>（在 </{tag}> 前）")
+                self._tags.pop()
+            else:
+                self.errors.append(f"多余的闭合标签 </{tag}>")
         if self._skip:
             if self._skip[-1][0] == tag:
                 _, reason = self._skip.pop()
@@ -318,6 +339,10 @@ def check_build(root, spec, claims):
     except (ValueError, AssertionError):
         raise ValueError("build/index.html 解析失败，请检查 HTML 标记") from None
     errors = report.errors + check_wording("index.html", "".join(report.text))
+    for tag in report._tags:
+        errors.append(f"未闭合标签 <{tag}>（文档结束仍未关闭）")
+    if report.header_cells < 1:
+        errors.append("核验区表头须使用 th 单元格（当前 0 个）")
     if len(html.encode()) <= 10000:
         errors.append("index.html 须超过 10000 字节")
     for name in spec["required_sections"]:
