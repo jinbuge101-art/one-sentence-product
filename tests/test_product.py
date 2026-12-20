@@ -47,7 +47,8 @@ def make_product(product):
                     f'<td>{quote}</td><td>{verdict}</td><td>{evidence} {day}</td></tr>')
     contents = {
         "cover": cover,
-        "核验": "<table>" + "".join(rows) + "</table>",
+        "核验": "<table><tr><th>原话</th><th>判定</th><th>证据</th></tr>"
+              + "".join(rows) + "</table>",
         "模板": '<table data-template="blank"><tr><th>检查项</th><th>结果</th></tr>'
               '<tr><td>开放时间</td><td></td></tr></table>'
               '<table data-template="example"><tr><th>检查项</th><th>结果</th></tr>'
@@ -352,6 +353,19 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertIn("SCORE: 75 (15,12,16,16,16)",
                       read(self.product / "reviews/iteration-log.md"))
 
+
+    def test_header_th_and_unclosed_tag_rejected(self):
+        html = read(self.product / HTML)
+        write(self.product / HTML, html.replace("<th>原话</th>", "<td>原话</td>")
+              .replace("<th>判定</th>", "<td>判定</td>")
+              .replace("<th>证据</th>", "<td>证据</td>"))
+        result = run_cli(self.product, "--stage", "build")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("th", result.stdout + result.stderr)
+        write(self.product / HTML, html.replace("</body>", "<div>unclosed</body>"))
+        result = run_cli(self.product, "--stage", "build")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("未闭合标签 <div>", result.stdout + result.stderr)
 
 if __name__ == "__main__":
     unittest.main()
