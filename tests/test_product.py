@@ -272,7 +272,7 @@ class ReviewRegressionTests(unittest.TestCase):
               .replace("免费替代缺口：0", "免费替代缺口：2"))
         draft = read(self.product / DRAFT)
         write(self.product / DRAFT, "## 结论 核验 利益 清单 未闭合\n" + draft)
-        self.check(1, "节为空", "--stage", "research")
+        self.check(1, "合并了多节", "--stage", "research")
 
     def test_html_external_variants_and_prose_mention(self):
         original = read(self.product / HTML)
@@ -366,6 +366,47 @@ class ReviewRegressionTests(unittest.TestCase):
         result = run_cli(self.product, "--stage", "build")
         self.assertEqual(result.returncode, 1)
         self.assertIn("未闭合标签 <div>", result.stdout + result.stderr)
+
+    def test_round2_probes(self):
+        # E6/E7 normal copy must pass; E8/E9/E27 wrong numbers must fail (all stage)
+        listing = read(self.product / LISTING)
+        write(self.product / LISTING,
+              listing + "第 6 条错误。馆内押金 50 元，报告售价 ¥9.9。附 3 条核验方法。\n")
+        self.check(0, "ALL PASS")
+        for bad in ("属实：99 条", "本报告另售 ９９ 元", "本报告售价 1,009.9 元"):
+            write(self.product / LISTING, listing + bad + "\n")
+            self.check(1, "FAIL listing.md")
+        write(self.product / LISTING, listing)
+        # self-closing external img, hidden external, template-inert quote
+        html = read(self.product / HTML)
+        write(self.product / HTML, html.replace(
+            "<body>", '<body><img src="other.jpg" />', 1))
+        self.check(1, "外部资源", "--stage", "build")
+        write(self.product / HTML, html.replace(
+            "<body>", '<body><div hidden><img src="https://example.org/x.png"></div>', 1))
+        self.check(1, "外部资源", "--stage", "build")
+        write(self.product / HTML, html.replace(
+            "<body>", '<body><ul><li>甲<li>乙</ul><p>一段<p>二段</p>', 1))
+        self.check(0, "ALL PASS", "--stage", "build")
+        # verdict cell role: anchor text cannot impersonate the verdict cell
+        write(self.product / HTML, html.replace(
+            "<td>属实</td>", "<td>错误</td>", 1).replace(
+            ">出处</a>", ">属实</a>", 1))
+        self.check(1, "判定单元格", "--stage", "build")
+        write(self.product / HTML, html)
+        # topic duplicate/invalid lines and empty basis
+        topic = self.product / "research/topic-score.md"
+        write(topic, read(topic) + "传播热度：9\n")
+        self.check(1, "传播热度", "--stage", "research")
+
+    def test_ready_rejects_fake_evidence(self):
+        (self.product / "reviews").mkdir(exist_ok=True)
+        write(self.product / "reviews/review-round1.md", "SCORE: 999 (0,0,0,0,0)\n")
+        result = run_cli(self.product, script="check_ready.py")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("待完成 独立评审记录", result.stdout)
+        self.assertIn("待完成 用户试收确认", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
