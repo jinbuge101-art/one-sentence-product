@@ -1,0 +1,9 @@
+{
+  "source_url": "https://example.org/reading-room",
+  "audience": "需要核对开放时段的读者",
+  "selling_point": "按平日、周末和例外日期拆开核验，附出行前检查表",
+  "price_cny": 9.9,
+  "min_claims": 10,
+  "required_sections": ["cover", "观点", "传播", "核验", "利益", "清单", "模板", "计划", "FAQ", "来源"],
+  "banned_phrases": ["随到随有座"]
+}
