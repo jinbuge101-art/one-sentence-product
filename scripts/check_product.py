@@ -39,8 +39,8 @@ def check_spec(root):
     if not valid_url(spec.get("source_url")):
         errors.append("source_url 须为原文 HTTP(S) 直链")
     for key in ("audience", "selling_point"):
-        if not filled(spec.get(key)):
-            errors.append(f"{key} 须为非空文本（不可见字符不算）")
+        if not filled(spec.get(key)) or visible(spec[key]) in ("待填", "待定", "无", "未知"):
+            errors.append(f"{key} 须为非空文本（不可见字符与占位词不算）")
     price = spec.get("price_cny")
     if (type(price) not in (int, Decimal) or price <= 0
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", str(price))):
@@ -67,18 +67,21 @@ def check_topic(root):
     text = read_text(root, "research/topic-score.md")
     errors, total = [], 0
     for field in TOPIC_FIELDS:
-        m = re.findall(rf"^{field}[：:][ \t]*([0-2])[ \t]*$", text, re.M)
-        if len(m) != 1:
+        found = re.findall(rf"^{field}[：:](.*)$", text, re.M)
+        if len(found) != 1 or not re.fullmatch(r"[ \t]*[0-2][ \t]*", found[0] if found else ""):
             errors.append(f"topic-score.md「{field}」须恰有一行 0/1/2 分")
         else:
-            total += int(m[0])
+            total += int(found[0])
     for field in ("依据", "未知项"):
-        m = re.findall(rf"^{field}[：:](.*)$", text, re.M)
-        if len(m) != 1 or not visible(m[0]) or visible(m[0]) in ("待填", "无依据"):
-            errors.append(f"topic-score.md「{field}」须填写（未知项无则写「无」并说明检索范围）")
-    m = re.findall(r"^自然可核验主张[：:][ \t]*([0-9]+)[ \t]*$", text, re.M)
-    if len(m) != 1 or int(m[0]) < 10:
-        errors.append("topic-score.md「自然可核验主张」须为至少 10 的整数，少于 10 条停机不拆凑")
+        found = re.findall(rf"^{field}[：:](.*)$", text, re.M)
+        value = visible(found[0]) if len(found) == 1 else ""
+        if len(found) != 1 or len(value) < 6 or value in ("无", "待填", "无依据"):
+            errors.append(f"topic-score.md「{field}」须写明检索范围/抓取时点或未知项"
+                          "（无数据按低分计，不能只写「无」）")
+    found = re.findall(r"^自然可核验主张[：:](.*)$", text, re.M)
+    if (len(found) != 1 or not re.fullmatch(r"[ \t]*[0-9]+[ \t]*", found[0] if found else "")
+            or int(found[0]) < 10):
+        errors.append("topic-score.md「自然可核验主张」须恰有一行至少 10 的整数，少于 10 条停机不拆凑")
     if not errors and total < 6:
         errors.append(f"选题总分 {total}/10 低于 6 分门槛，停机换题")
     return errors
@@ -87,24 +90,36 @@ def check_topic(root):
 def check_draft(root, claims):
     draft = read_text(root, "research/report-draft.md")
     errors = []
-    heads = [(m.start(), m.group(1)) for m in
-             re.finditer(r"^#{1,6}[ \t]+([^\n]*)$", draft, re.M)]
+    heads = [(m.start(), m.end(), m.group(1)) for m in
+             re.finditer(r"^#{2,6}[ \t]+([^\n]*)$", draft, re.M)]
     sections = {}
-    for i, (pos, title) in enumerate(heads):
+    for i, (pos, endpos, title) in enumerate(heads):
         end = heads[i + 1][0] if i + 1 < len(heads) else len(draft)
-        body = draft[draft.find("\n", pos) + 1:end]
-        for word in ("结论", "核验", "利益", "清单", "未闭合"):
-            if word in title and word not in sections:
-                sections[word] = body
+        body = draft[endpos:end]
+        words = [w for w in ("结论", "核验", "利益", "清单", "未闭合") if w in title]
+        if len(words) > 1:
+            errors.append(f"report-draft.md 标题「{title}」合并了多节，五节须分开写")
+        for word in words:
+            if word in sections:
+                errors.append(f"report-draft.md「{word}」节重复")
+            sections.setdefault(word, body)
     for word in ("结论", "核验", "利益", "清单", "未闭合"):
         if word not in sections:
-            errors.append(f"report-draft.md 缺少独立标题节「{word}」（五节须分开写）")
+            errors.append(f"report-draft.md 缺少独立标题节「{word}」（五节须分开写，一级标题不算）")
         elif not visible(sections[word]):
             errors.append(f"report-draft.md「{word}」节为空")
     if errors:
         return errors
     rows = re.findall(r"^- #([0-9]+)[ \t]+([^\s，。、,：:]+)[，。、,：:][ \t]*(\S.*)$",
                       sections["核验"], re.M)
+    bad = [ln for ln in sections["核验"].splitlines()
+           if ln.startswith("- #") and not re.match(
+               r"^- #[0-9]+[ \t]+[^\s，。、,：:]+[，。、,：:][ \t]*\S", ln)]
+    if bad:
+        errors.append(f"report-draft.md 核验节有格式不全的行：{bad[0][:40]}")
+    for number, verdict, note in rows:
+        if not visible(note) or visible(note) in ("待填", "无", "同上"):
+            errors.append(f"report-draft.md 核验节 #{number} 说明为空或占位")
     got = [(n, v) for n, v, _ in rows]
     want = [(c.number, c.verdict) for c in claims]
     if got != want:
@@ -146,7 +161,10 @@ def check_research(root, spec):
 
 def check_wording(name, text, extra=()):
     blocked = ["免费送", "保证", "稳赚", "包赚", "一定赚", *extra]
-    return [f"{name} 命中禁词「{word}」" for word in blocked if word in text]
+    cleaned = text
+    for negated in ("不保证", "不承诺", "无法保证", "不能保证"):
+        cleaned = cleaned.replace(negated, "")
+    return [f"{name} 命中禁词「{word}」" for word in blocked if word in cleaned]
 
 
 RESOURCE_ATTRS = ("src", "poster", "data", "background", "ping", "manifest",
@@ -156,14 +174,22 @@ CSS_EXTERNAL = re.compile(
 
 
 def srcset_urls(value):
-    urls = []
-    for cand in value.split(","):
-        cand = cand.strip()
-        if cand and not cand.lower().startswith("data:"):
-            urls.append(cand.split()[0])
-        elif cand.lower().startswith("data:") and " " in cand:
-            pass  # data URI candidate, descriptors after whitespace are not URLs
-    return urls
+    # Drop data-URI candidates first: their payload contains commas.
+    rest = re.sub(r"data:[^\s]+(?:\s+\d+(?:\.\d+)?[wx])?", " ", value or "")
+    return [cand.strip().split()[0] for cand in rest.split(",") if cand.strip()]
+
+
+def css_external(css):
+    css = re.sub(r"/\*.*?\*/", " ", css or "", flags=re.S)
+    if re.search(r"@import\b", css, re.I):
+        return True
+    if re.search(r"url\(\s*['\"]?(?!['\"\s]|data:|#)", css, re.I):
+        return True
+    for m in re.finditer(r"image-set\((.*?)\)", css, re.I | re.S):
+        inner = re.sub(r"data:[^\s'\"]+", " ", m.group(1))
+        if re.search(r"https?:|//|url\(", inner, re.I):
+            return True
+    return False
 
 
 class Report(HTMLParser):
@@ -183,7 +209,8 @@ class Report(HTMLParser):
         self._skip = []  # stack of (tag, reason): style/script/hidden subtrees
         self._cell = None
         self._link = None
-        self.header_cells = 0  # th cells inside 核验 section
+        self.header_cells = []  # th texts inside 核验 section
+        self.cover_text = []
         self._tags = []  # open-tag stack for unclosed-tag check
         self._cover_tail = ""
 
@@ -196,17 +223,10 @@ class Report(HTMLParser):
             "area", "base", "embed", "source", "track"}
 
     def handle_startendtag(self, tag, attrs_list):
-        pass  # self-closing: nothing to balance
+        # Self-closing syntax still loads resources: check attributes.
+        self._resources(tag, dict(attrs_list))
 
-    def handle_starttag(self, tag, attrs_list):
-        if tag not in self.VOID:
-            self._tags.append(tag)
-        attrs = dict(attrs_list)
-        if self._skip:
-            if tag not in ("br", "img", "hr", "meta", "link", "input"):
-                self._skip.append((tag, self._skip[-1][1]))
-            return
-        # external resources, incl. every srcset candidate and decoded style attr
+    def _resources(self, tag, attrs):
         for key in RESOURCE_ATTRS:
             value = (attrs.get(key) or "").strip()
             if value and not value.lower().startswith(("data:", "#", "mailto:")):
@@ -217,19 +237,34 @@ class Report(HTMLParser):
         for url in srcset_urls(attrs.get("srcset") or ""):
             if not url.lower().startswith(("data:", "#")):
                 self.errors.append(f"外部资源 <{tag} srcset> {url[:60]}")
-        if attrs.get("style") and CSS_EXTERNAL.search(attrs["style"]):
+        if attrs.get("style") and css_external(attrs["style"]):
             self.errors.append(f"外部 CSS 资源 <{tag} style>")
         if tag == "iframe":
             srcdoc = attrs.get("srcdoc") or ""
-            if re.search(r"(src|href)\s*=\s*['\"]?(https?:)?//", srcdoc, re.I):
-                self.errors.append("外部资源 <iframe srcdoc> 内嵌外链")
+            if re.search(r"(?:src|href)\s*=\s*['\"]?(?!data:|#)[^'\"\s>]+", srcdoc, re.I):
+                self.errors.append("外部资源 <iframe srcdoc> 内嵌资源")
+
+    def handle_starttag(self, tag, attrs_list):
+        if tag not in self.VOID:
+            self._tags.append(tag)
+        attrs = dict(attrs_list)
+        if self._skip and self._skip[-1][1] in ("style", "script"):
+            if tag not in self.VOID:
+                self._skip.append((tag, self._skip[-1][1]))
+            return
+        self._resources(tag, attrs)
+        if self._skip:  # hidden/template subtree: resources checked, content inert
+            if tag not in self.VOID:
+                self._skip.append((tag, self._skip[-1][1]))
+            return
         if tag in ("style", "script"):
             self._skip.append((tag, tag))
             if tag == "style":
                 self._style_text = []
             return
-        if self._hidden(attrs):
-            self._skip.append((tag, "hidden"))
+        if tag == "template" or self._hidden(attrs):
+            if tag not in self.VOID:
+                self._skip.append((tag, "hidden"))
             return
         if tag == "section":
             key = attrs.get("id")
@@ -238,13 +273,12 @@ class Report(HTMLParser):
             self.section = key
             self.sections[key] = []
         if tag == "table" and self.section == "模板" and "data-template" in attrs:
-            self._table = [attrs.get("data-template"), 0, 0, 0, 0, None]
+            self._table = [attrs.get("data-template"), 0, 0, 0, 0, None, []]
         if self._table is not None and tag == "tr":
             self._table[1] += 1
             self._table[5] = 0
+            self._table[6].append([])
         if tag in ("td", "th"):
-            if self.section == "核验" and tag == "th":
-                self.header_cells += 1
             if self.section == "核验" and self.row is None and tag == "td":
                 self.errors.append("核验区的数据单元格必须在带编号的 tr 内")
             self._cell = []
@@ -265,11 +299,15 @@ class Report(HTMLParser):
                     or key in self.counts):
                 self.errors.append(f"封面计数位置或重复字段 {key}")
             else:
-                labels = [v for v in VERDICTS if v in self._cover_tail]
-                last = max((self._cover_tail.rfind(v), v) for v in labels)[1] if labels else None
+                found = [(m.start(), m.group(1)) for m in re.finditer(
+                    r"(?<!不)(?<!非)(属实|注水|未证|错误)", self._cover_tail)]
+                last = max(found)[1] if found else None
                 self.count_labels[key] = last
             self.count = key
             self.counts[key] = []
+
+    OPTIONAL_END = {"li", "p", "tr", "td", "th", "dt", "dd", "option",
+                    "thead", "tbody", "tfoot", "html", "head", "body"}
 
     def handle_endtag(self, tag):
         if tag not in self.VOID:
@@ -277,14 +315,16 @@ class Report(HTMLParser):
                 self._tags.pop()
             elif tag in self._tags:
                 while self._tags and self._tags[-1] != tag:
-                    self.errors.append(f"未闭合标签 <{self._tags.pop()}>（在 </{tag}> 前）")
+                    unclosed = self._tags.pop()
+                    if unclosed not in self.OPTIONAL_END:
+                        self.errors.append(f"未闭合标签 <{unclosed}>（在 </{tag}> 前）")
                 self._tags.pop()
-            else:
+            elif tag not in self.OPTIONAL_END:
                 self.errors.append(f"多余的闭合标签 </{tag}>")
         if self._skip:
             if self._skip[-1][0] == tag:
                 _, reason = self._skip.pop()
-                if reason == "style" and CSS_EXTERNAL.search("".join(self._style_text)):
+                if reason == "style" and css_external("".join(self._style_text)):
                     self.errors.append("外部 CSS 资源 <style>")
             return
         if tag == "section":
@@ -295,6 +335,8 @@ class Report(HTMLParser):
             self.count = None
         if tag in ("td", "th") and self._cell is not None:
             cell = "".join(self._cell).strip()
+            if tag == "th" and self.section == "核验":
+                self.header_cells.append(cell)
             if self.row is not None:
                 self.rows[self.row]["cells"].append(cell)
             if self._table is not None:
@@ -302,6 +344,8 @@ class Report(HTMLParser):
                     self._table[3] += 1
                 else:
                     self._table[4] += 1
+                if self._table[6]:
+                    self._table[6][-1].append(cell)
             self._cell = None
         if tag == "a" and self._link is not None:
             if self.row is not None:
@@ -309,7 +353,7 @@ class Report(HTMLParser):
                     (self._link[0], "".join(self._link[1]).strip()))
             self._link = None
         if tag == "table" and self._table is not None:
-            self.templates.append(tuple(self._table[:5]))
+            self.templates.append(tuple(self._table[:5]) + (self._table[6],))
             self._table = None
 
     def handle_data(self, data):
@@ -320,8 +364,10 @@ class Report(HTMLParser):
         self.text.append(data)
         if self.section is not None:
             self.sections[self.section].append(data)
-            if self.section == "cover" and self.count is None:
-                self._cover_tail = (self._cover_tail + data)[-40:]
+            if self.section == "cover":
+                self.cover_text.append(data)
+                if self.count is None:
+                    self._cover_tail = (self._cover_tail + data)[-40:]
         if self._cell is not None:
             self._cell.append(data)
         if self._link is not None:
@@ -340,9 +386,10 @@ def check_build(root, spec, claims):
         raise ValueError("build/index.html 解析失败，请检查 HTML 标记") from None
     errors = report.errors + check_wording("index.html", "".join(report.text))
     for tag in report._tags:
-        errors.append(f"未闭合标签 <{tag}>（文档结束仍未关闭）")
-    if report.header_cells < 1:
-        errors.append("核验区表头须使用 th 单元格（当前 0 个）")
+        if tag not in Report.OPTIONAL_END:
+            errors.append(f"未闭合标签 <{tag}>（文档结束仍未关闭）")
+    if len([c for c in report.header_cells if visible(c)]) < 3:
+        errors.append("核验区表头须有至少 3 个非空 th 单元格（原话/判定/证据）")
     if len(html.encode()) <= 10000:
         errors.append("index.html 须超过 10000 字节")
     for name in spec["required_sections"]:
@@ -353,7 +400,7 @@ def check_build(root, spec, claims):
     if not blanks or len(blanks) != len(examples):
         errors.append("模板区须有等量的空白表和算例表")
     for kind, tables in (("空白表", blanks), ("算例表", examples)):
-        for _, rows, cols, nonempty, empty in tables:
+        for _, rows, cols, nonempty, empty, _grid in tables:
             if rows < 2 or cols < 2 or nonempty < 2:
                 errors.append(f"模板{kind}为空表或结构不足（须至少 2 行 2 列且有字段名）")
             if kind == "空白表" and empty < 1:
@@ -361,8 +408,11 @@ def check_build(root, spec, claims):
             if kind == "算例表" and empty:
                 errors.append("模板算例表须逐格填好，不得留空")
     for b, e in zip(blanks, examples):
-        if b[1:3] != e[1:3]:
-            errors.append("模板空白表与算例表行列结构须一一对应")
+        if b[1:3] != e[1:3] or [len(r) for r in b[5]] != [len(r) for r in e[5]]:
+            errors.append("模板空白表与算例表行列结构须逐行对应")
+        elif ([r[0] if r else "" for r in b[5]] != [r[0] if r else "" for r in e[5]]
+              or b[5][0] != e[5][0]):
+            errors.append("模板空白表与算例表表头和行名须一致")
     if set(report.rows) != {c.number for c in claims}:
         errors.append("核验表 ID 集与 claims.md 不一致")
     for c in claims:
@@ -370,10 +420,13 @@ def check_build(root, spec, claims):
             continue
         row = report.rows[c.number]
         cells = row["cells"]
-        if row["verdict"] != c.verdict or c.verdict not in cells:
-            errors.append(f"核验行 #{c.number} 判定单元格须恰为「{c.verdict}」")
-        if not any(c.quote in cell for cell in cells):
-            errors.append(f"核验行 #{c.number} 可见单元格中找不到原话")
+        if row["verdict"] != c.verdict or len(cells) < 3 or cells[1] != c.verdict:
+            errors.append(f"核验行 #{c.number} 第二格判定单元格须恰为「{c.verdict}」"
+                          "（列序：原话/判定/证据）")
+        if not cells or c.quote not in cells[0]:
+            errors.append(f"核验行 #{c.number} 第一格可见单元格中找不到原话")
+        if c.checked not in " ".join(cells):
+            errors.append(f"核验行 #{c.number} 未展示核对日期 {c.checked}")
         if c.verdict == "未证":
             joined = " ".join(cells)
             if c.evidence not in joined or c.checked not in joined:
@@ -381,13 +434,16 @@ def check_build(root, spec, claims):
         else:
             good = [t for href, t in row["links"] if href == c.evidence and visible(t)]
             stray = [href for href, _ in row["links"]
-                     if href and href.startswith(("http://", "https://"))
+                     if href and href.startswith(("http://", "https://", "//"))
                      and href != c.evidence]
             if not good:
                 errors.append(f"核验行 #{c.number} 缺对应证据直链（链接须有可读锚文）")
             if stray:
                 errors.append(f"核验行 #{c.number} 含与证据不一致的外链 {stray[0][:60]}")
     counts = Counter(c.verdict for c in claims)
+    for m in re.finditer(r"共(?:核验)?\s*([0-9]+)\s*条", "".join(report.cover_text)):
+        if int(m.group(1)) != len(claims):
+            errors.append(f"封面声称共 {m.group(1)} 条，实际主张 {len(claims)} 条")
     for verdict in VERDICTS:
         shown = "".join(report.counts.get(verdict, [])).strip()
         if shown != str(counts[verdict]):
@@ -398,15 +454,37 @@ def check_build(root, spec, claims):
     return errors
 
 
-PRICE_MENTION = re.compile(r"[¥￥]\s*([0-9]+(?:\.[0-9]{1,2})?)|([0-9]+(?:\.[0-9]{1,2})?)\s*元")
+FULLWIDTH = str.maketrans("０１２３４５６７８９．，￥：", "0123456789.,¥:")
+
+
+def normalize_numbers(text):
+    return text.translate(FULLWIDTH)
+
+
+def price_mentions(text):
+    """Yield (amount, snippet) for amounts presented as this product's price.
+
+    ¥ amounts always count. X元 counts only near price words, so deposits,
+    refunds and costs mentioned in passing are not mistaken for the price.
+    """
+    text = normalize_numbers(text)
+    for m in re.finditer(r"¥\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", text):
+        yield Decimal(m.group(1).replace(",", "")), m.group(0)
+    for m in re.finditer(r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元", text):
+        before = text[max(0, m.start() - 14):m.start()]
+        if re.search(r"押金|保证金|退款|成本|费用|运费", before):
+            continue
+        if re.search(r"售价|价格|仅需|只要|卖|售|报告|标价|定价|¥", before):
+            yield Decimal(m.group(1).replace(",", "")), m.group(0)
 
 
 def check_listing(root, spec, claims=None):
     listing = read_text(root, "listing/listing.md")
     replies = read_text(root, "listing/replies.md")
     compliance = read_text(root, "listing/compliance.md")
-    errors = check_wording("listing.md", listing, spec["banned_phrases"])
-    errors.extend(check_wording("replies.md", replies, spec["banned_phrases"]))
+    risk = ["必赚", "月入", "包回本", "躺赚"]
+    errors = check_wording("listing.md", listing, [*spec["banned_phrases"], *risk])
+    errors.extend(check_wording("replies.md", replies, [*spec["banned_phrases"], *risk]))
     lines = [ln for ln in listing.splitlines() if ln.strip()]
     heads = [re.match(r"^(标题|价格|描述)[：:]", ln) for ln in lines[:3]]
     if [m.group(1) if m else None for m in heads] != ["标题", "价格", "描述"]:
@@ -419,29 +497,37 @@ def check_listing(root, spec, claims=None):
                          prices[0].strip()) if len(prices) == 1 else None
     if not price or Decimal(price[1]) != spec["price_cny"]:
         errors.append("listing.md 价格行缺失、重复或与 price_cny 不一致")
-    desc = listing.split("描述：", 1)[-1] if "描述：" in listing else ""
+    title = re.findall(r"^标题[：:](.*)$", listing, re.M)
+    if len(title) != 1 or not visible(title[0]):
+        errors.append("listing.md 标题为空")
+    desc_match = re.search(r"^描述[：:](.*(?:\n.*)*)$", listing, re.M)
+    desc = desc_match.group(1) if desc_match else ""
     if not visible(desc.splitlines()[0] if desc.splitlines() else ""):
         errors.append("listing.md 描述为空")
     if "不构成投资建议" not in desc:
         errors.append("listing.md 描述内须明示「不构成投资建议」")
     for name, text in (("listing.md", listing), ("replies.md", replies)):
-        for m in PRICE_MENTION.finditer(text):
-            amount = Decimal(m.group(1) or m.group(2))
+        for amount, snippet in price_mentions(text):
             if amount != spec["price_cny"]:
-                errors.append(f"{name} 出现与规格不一致的售价 {m.group(0)}"
+                errors.append(f"{name} 出现与规格不一致的售价 {snippet}"
                               f"（规格 ¥{spec['price_cny']}），改价须同步规格与全部文案")
     if claims:
         counts = Counter(c.verdict for c in claims)
-        for name, text in (("listing.md", listing), ("replies.md", replies)):
+        for name, raw in (("listing.md", listing), ("replies.md", replies)):
+            text = normalize_numbers(raw)
             for m in re.finditer(r"([0-9]+)\s*条\s*(?:全)?(属实|注水|未证|错误)", text):
+                if re.search(r"第\s*$", text[max(0, m.start() - 3):m.start()]):
+                    continue
                 if int(m.group(1)) != counts[m.group(2)]:
                     errors.append(f"{name} 声称「{m.group(0)}」，实际{m.group(2)}"
                                   f" {counts[m.group(2)]} 条")
-            for m in re.finditer(r"([0-9]+)\s*条\s*(?:主张|核验)", text):
+            for m in re.finditer(r"([0-9]+)\s*条\s*(?:主张|核验(?!方法|清单|模板|卡))", text):
+                if re.search(r"第\s*$", text[max(0, m.start() - 3):m.start()]):
+                    continue
                 if int(m.group(1)) != len(claims):
                     errors.append(f"{name} 声称「{m.group(0)}」，实际主张 {len(claims)} 条")
             for verdict in VERDICTS:
-                for m in re.finditer(rf"{verdict}\s*([0-9]+)\s*条", text):
+                for m in re.finditer(rf"{verdict}\s*[：:]?\s*([0-9]+)\s*条", text):
                     if int(m.group(1)) != counts[verdict]:
                         errors.append(f"{name} 声称「{m.group(0)}」，实际 {counts[verdict]} 条")
     answers = set()
@@ -456,7 +542,9 @@ def check_listing(root, spec, claims=None):
         m = (re.fullmatch(rf"- \[x\] C{i} {re.escape(item)}｜依据：(.*)", found[0])
              if len(found) == 1 else None)
         basis = visible(m.group(1)) if m else ""
-        if not m or len(basis) < 4 or basis in ("待核", "待填", "待确认", "无", "同上"):
+        if (not m or len(basis) < 4
+                or basis in ("待核", "待填", "待确认", "无", "同上")
+                or re.search(r"未核|尚未|待核实|演示样例", basis)):
             errors.append(f"compliance.md C{i} 须保留原项、勾选一次并填写可复查依据")
     return errors
 
