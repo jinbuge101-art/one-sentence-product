@@ -469,6 +469,10 @@ def price_mentions(text):
     """
     text = normalize_numbers(text)
     for m in re.finditer(r"¥\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", text):
+        before = text[max(0, m.start() - 14):m.start()]
+        if re.search(r"押金|保证金|退款|成本|费用|运费", before) and \
+                not re.search(r"售价|标价|定价|仅需", before):
+            continue
         yield Decimal(m.group(1).replace(",", "")), m.group(0)
     for m in re.finditer(r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元", text):
         before = text[max(0, m.start() - 14):m.start()]
