@@ -75,9 +75,15 @@ def verify_claims(source, table, minimum=1, as_of=None):
     header = SOURCE_HEADER.match(source)
     start = header.end() if header else 0
     pre_errors = []
-    if not header and source.startswith(("作者：", "作者:")):
+    head_lines = source.splitlines()[:4]
+    looks_like_header = (head_lines and head_lines[0].startswith(("作者：", "作者:"))
+                         and any(ln.startswith(("日期：", "日期:", "来源：", "来源:"))
+                                 for ln in head_lines[1:]))
+    if not header and looks_like_header:
         pre_errors.append("original.md 元数据头损坏：须为作者/日期/来源三行加空行，"
                           "否则作者行会被当正文匹配")
+    if header and not valid_date(header["date"]):
+        pre_errors.append(f"original.md 日期「{header['date']}」不是有效 YYYY-MM-DD")
     source_date = header["date"] if header and valid_date(header["date"]) else None
     today = as_of or date.today().isoformat()
     lines = [(n, cells(line.strip())) for n, line in enumerate(table.splitlines(), 1)
@@ -89,6 +95,7 @@ def verify_claims(source, table, minimum=1, as_of=None):
 
     claims, errors = [], list(pre_errors)
     seen = set()
+    seen_cores = set()
     spans = []  # (start, end, number, verdict) of matched quotes, for overlap checks
     for expected, (line_no, fields) in enumerate(lines[2:], 1):
         label = f"claims.md:{line_no}"
@@ -110,20 +117,28 @@ def verify_claims(source, table, minimum=1, as_of=None):
         if row.verdict == "未证":
             gap = re.fullmatch(r"查过[：:](.+?)[；;]缺口[：:](.+)", row.evidence)
             trivial = {"无", "没有", "待填", "待查", "未知", "暂无", "-"}
-            if (not gap or not all(visible(s) and visible(s) not in trivial
-                                   for s in gap.groups())):
+            clean = [visible(s).strip("。．.；;，, ") for s in gap.groups()] if gap else []
+            if (not gap or not all(clean) or any(s in trivial for s in clean)):
                 problems.append("未证须填「查过：来源；缺口：缺失的证据」，且两段须有可见内容")
         elif not valid_url(row.evidence):
             problems.append("该行缺少有效的 HTTP(S) 证据直链")
         offset = source.find(row.quote, start)
-        if not row.quote or offset < 0:
-            problems.append("主张原话为空或未在 original.md 正文逐字命中")
+        if not visible(row.quote):
+            problems.append("主张原话为空或只有不可见字符")
+        elif offset < 0:
+            problems.append("主张原话未在 original.md 正文逐字命中")
         elif row.quote in seen:
             problems.append("原话重复，请勿重复计数")
         seen.add(row.quote)
+        core = row.quote.rstrip("。．.!！?？；;")
+        if core and core in seen_cores and row.quote not in seen:
+            problems.append("与已有主张仅差句末标点，同一事实不得重复计数")
+        seen_cores.add(core)
         if offset >= 0 and row.quote:
             for s0, e0, n0, v0 in spans:
-                if offset < e0 and s0 < offset + len(row.quote) and v0 != row.verdict:
+                overlap = source[max(offset, s0):min(offset + len(row.quote), e0)]
+                if (offset < e0 and s0 < offset + len(row.quote) and v0 != row.verdict
+                        and re.search(r"[0-9A-Za-z\u4e00-\u9fff]", overlap)):
                     problems.append(
                         f"与 #{n0} 摘录区间重叠但判定相反（{v0} vs {row.verdict}），"
                         "同一处原文不能既属实又错误，请合并或改摘录")
@@ -134,9 +149,10 @@ def verify_claims(source, table, minimum=1, as_of=None):
             errors.append(f"{label} " + "，".join(problems))
             continue
         claims.append(row)
-        line = source.count("\n", 0, offset) + 1
-        column = offset - source.rfind("\n", 0, offset)
-        print(f"PASS {label} -> original.md:{line}:{column} {row.verdict}")
+        if not pre_errors:
+            line = source.count("\n", 0, offset) + 1
+            column = offset - source.rfind("\n", 0, offset)
+            print(f"PASS {label} -> original.md:{line}:{column} {row.verdict}")
 
     if len(claims) < minimum:
         errors.append(f"有效主张 {len(claims)} 条，要求至少 {minimum} 条")
@@ -163,10 +179,15 @@ def read_text(root, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("product", type=Path, help="包含 research/ 的商品目录")
+    parser.add_argument("--as-of", metavar="YYYY-MM-DD",
+                        help="核对截止日（默认今天；复核历史材料时指定并记入日志）")
     args = parser.parse_args()
+    if args.as_of and not valid_date(args.as_of):
+        parser.error("--as-of 须为有效 YYYY-MM-DD")
     try:
         _, errors = verify_claims(read_text(args.product, "research/original.md"),
-                                  read_text(args.product, "research/claims.md"))
+                                  read_text(args.product, "research/claims.md"),
+                                  as_of=args.as_of)
     except ValueError as exc:
         errors = [str(exc)]
     for error in errors:
