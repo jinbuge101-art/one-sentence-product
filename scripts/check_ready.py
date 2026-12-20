@@ -59,7 +59,12 @@ def main():
             if (path.is_file() and path.suffix.lower() in IMAGE_MAGIC
                     and not path.name.startswith("accept-")):
                 data = path.read_bytes()
-                if data.startswith(IMAGE_MAGIC[path.suffix.lower()]) and len(data) > 1024:
+                png_ok = path.suffix.lower() != ".png" or (
+                    len(data) > 33 and data[12:16] == b"IHDR"
+                    and int.from_bytes(data[16:20], "big") >= 100
+                    and int.from_bytes(data[20:24], "big") >= 100)
+                if (data.startswith(IMAGE_MAGIC[path.suffix.lower()])
+                        and len(data) > 1024 and png_ok):
                     images.append(path.name)
                     hashes.add(hashlib.sha256(data).hexdigest())
     add("上架样张图", len(images) >= 4 and len(hashes) >= 4,
@@ -111,8 +116,16 @@ def main():
         else "缺与终版 HTML 摘要一致的 reviews/snapshot-round<N>/index.html")
 
     accept_text = read(root / "delivery/acceptance.md") or ""
-    confirmed = bool(re.search(r"^用户确认[：:][ \t]*已试收", accept_text, re.M)
-                     and re.search(r"^确认日期[：:][ \t]*\d{4}-\d{2}-\d{2}", accept_text, re.M))
+    date_m = re.search(r"^确认日期[：:][ \t]*(\d{4}-\d{2}-\d{2})[ \t]*$", accept_text, re.M)
+    from datetime import date as _date
+    valid_day = False
+    if date_m:
+        try:
+            valid_day = _date.fromisoformat(date_m.group(1)).isoformat() == date_m.group(1)
+        except ValueError:
+            pass
+    confirmed = bool(re.search(r"^用户确认[：:][ \t]*已试收[ \t]*$", accept_text, re.M)
+                     and valid_day)
     add("用户试收确认", confirmed,
         "delivery/acceptance.md 已记录用户试收" if confirmed
         else "缺 delivery/acceptance.md 的「用户确认：已试收」与确认日期（解包一致不等于用户试收）")
