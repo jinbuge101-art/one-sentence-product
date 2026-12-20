@@ -17,10 +17,14 @@ def main():
     parser.add_argument("--header", action="store_true", help="同时输出五列表头")
     args = parser.parse_args()
     try:
-        lines = args.quotes.read_text(encoding="utf-8").splitlines()
+        lines = args.quotes.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeError) as exc:
         parser.error(f"无法读取 {args.quotes} ({exc})")
-    quotes = [ln for ln in lines if ln.strip()]
+    quotes = [ln.strip() for ln in lines if ln.strip()]
+    import unicodedata
+    if any(not "".join(c for c in q if unicodedata.category(c) not in ("Cf", "Cc")).strip()
+           for q in quotes):
+        parser.error("摘录含只有不可见字符的行")
     if not quotes:
         parser.error("摘录文件为空")
     if len(set(quotes)) != len(quotes):
@@ -29,7 +33,7 @@ def main():
         print("| 编号 | 主张原话 | 判定 | 证据链接或缺口 | 核对日期 |")
         print("|---|---|---|---|---|")
     for i, quote in enumerate(quotes, 1):
-        cell = quote.strip().replace("\\", "\\\\").replace("|", "\\|")
+        cell = quote.replace("\\", "\\\\").replace("|", "\\|")
         print(f"| {i} | {cell} | 待判定 | 待填证据直链或查询缺口 | 待填日期 |")
     return 0
 
