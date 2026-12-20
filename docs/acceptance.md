@@ -12,7 +12,7 @@
 | `python3 scripts/log_round.py product --round N --score S --dims a,b,c,d,e` | 主张表与关键文件 | 追加带摘要与计数的轮次记录 |
 | `python3 scripts/check_product.py product --stage build` | research 全部输入和 index.html | 调研通过，报告与表一致 |
 | `python3 scripts/check_product.py product --stage listing` | spec、文案、回复、合规清单 | 可独立检查上架文字 |
-| `python3 scripts/check_product.py product` | 上述全部 | 默认 all，等同于 build 与 listing 都通过 |
+| `python3 scripts/check_product.py product` | 上述全部 | 默认 all，在 build 与 listing 之外另核对文案条数声明与主张表实数（单独跑 listing 不查条数） |
 
 ## 1. 制作前约定 spec.json
 
