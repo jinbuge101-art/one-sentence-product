@@ -38,7 +38,7 @@ python3 scripts/check_claims.py "$demo/product"
 | 价格、禁词、九组回复、八项合规依据 | `python3 scripts/check_product.py my-product --stage listing` |
 | 终版全部静态断言 | `python3 scripts/check_product.py my-product` |
 | 发布前文本扫密 | `python3 scripts/secret_scan.py my-product` |
-| 发布前证据状态（评审/样张/预测/交付包/快照） | `python3 scripts/check_ready.py my-product` |
+| 发布前证据状态（打包试收后最后跑） | `python3 scripts/check_ready.py my-product` |
 | 复评轮次机器记录（摘要+计数自动填） | `python3 scripts/log_round.py my-product --round 1 --score 75 --dims 15,12,16,16,16` |
 
 **检查边界**　逐字匹配只证明摘录出现在本地原文；脚本另查摘录区间重叠反判、核对日期是否在未来或早于原文、报告可见单元格与封面标签、文案售价与条数声明、常见外链写法和密钥形状。脚本不会访问证据网址、确认事实真伪、核准版权、检查截图真实性或替你试收；扫密是形状检查，拆分或编码的秘密查不出。未证项记录查过的来源、日期和缺口，允许零条未证。全属实另抽查 3 条。原文和私人工作记录不要放进公开仓库或买家包。
