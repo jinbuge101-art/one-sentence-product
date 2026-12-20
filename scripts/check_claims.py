@@ -129,10 +129,10 @@ def verify_claims(source, table, minimum=1, as_of=None):
             problems.append("主张原话未在 original.md 正文逐字命中")
         elif row.quote in seen:
             problems.append("原话重复，请勿重复计数")
-        seen.add(row.quote)
         core = row.quote.rstrip("。．.!！?？；;")
         if core and core in seen_cores and row.quote not in seen:
             problems.append("与已有主张仅差句末标点，同一事实不得重复计数")
+        seen.add(row.quote)
         seen_cores.add(core)
         if offset >= 0 and row.quote:
             for s0, e0, n0, v0 in spans:
